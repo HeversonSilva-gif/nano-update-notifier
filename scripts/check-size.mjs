@@ -6,6 +6,7 @@ const LIMIT_BYTES = 32 * 1024;
 const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
 const runtimeDependencies = [
   ...Object.keys(manifest.dependencies ?? {}),
+  ...Object.keys(manifest.optionalDependencies ?? {}),
   ...Object.keys(manifest.peerDependencies ?? {}),
 ];
 

@@ -1,22 +1,23 @@
-# Playground
+# Try the CLI demo in one minute
 
 A place to run `nano-update-notifier` by hand and watch what it actually does.
 
 Nothing here is published: `package.json` ships only `dist`, so this folder stays
 out of the tarball.
 
-## Run it
+## Run it from a checkout
 
 ```sh
+npm ci
 npm run build
-node examples/try-it.mjs
+npm run demo
 ```
 
 `try-it.mjs` starts a throwaway npm registry on localhost, points a fake CLI at it,
 and walks through the behaviour worth seeing:
 
-1. **Cold cache** — first run prints no box and exits in under 100 ms. The check
-   happens in a detached worker.
+1. **Cold cache** — first run prints the CLI's own output and exits without
+   waiting for the update. The demo sets the interval to zero for this check.
 2. **Warm cache** — the next run renders the notification.
 3. **CommonJS** — the same result through `require()`.
 4. **Custom message** — `{packageName}`, `{currentVersion}`, `{latestVersion}`,
@@ -26,12 +27,20 @@ and walks through the behaviour worth seeing:
    non-TTY output each stay silent.
 7. **Dead registry** — no error, no hang, no change in exit code.
 
-Everything writes to a temp `XDG_CONFIG_HOME` that is deleted at the end, so your
-real update-check cache in `~/.config/configstore` is never touched.
+The guided demo uses a temporary home, cache and npm configuration.
+It closes the local registry for the offline example. No account is required.
+
+In a CLI that uses `update-notifier`, change the import to
+`import updateNotifier from 'nano-update-notifier'` and keep the host
+package name and version. The package ships with zero runtime dependencies.
+Use the [migration and rollback guide](../MIGRATION.md) to compare both
+production installs. Run `npm run test:package` to try the packed files.
 
 ## Poke at it yourself
 
-Run the registry on its own and drive the demo CLI directly:
+Manual runs below use your normal npm settings and cache. For an isolated
+example use `npm run demo`. To drive the demo directly in a POSIX shell, run
+the registry on its own.
 
 ```sh
 node examples/fake-registry.mjs

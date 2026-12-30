@@ -44,6 +44,51 @@ describe("constructor", () => {
 });
 
 describe("check", () => {
+  it.each([
+    "broken",
+    true,
+    false,
+    null,
+    [],
+    { latest: "2.0.0" },
+    { latest: "2.0.0", current: "1.0.0", type: "major", name: "other" },
+    { latest: "2.0.0", current: "", type: "major", name: "demo" },
+    { latest: "2.0.0", current: "1.0.0", type: 42, name: "demo" },
+    { latest: "2.0.0", current: "1.0.0", type: "patch", name: "demo" },
+    { latest: "invalid", current: "1.0.0", type: "major", name: "demo" },
+    { latest: ["2.0.0"], current: "1.0.0", type: "major", name: "demo" },
+  ].map((update) => ({ update })))("ignores a malformed cached update ($update) and keeps preferences", ({ update }) => {
+    setTty(true);
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+    const pkg = { name: "demo", version: "1.0.0" };
+    const valid = { latest: "2.0.0", current: "1.0.0", type: "major", name: "demo" };
+    new UpdateNotifier({ pkg }).config!.set({ update, optOut: false, preference: "keep" });
+
+    const notifier = updateNotifier({ pkg }).notify({ defer: false });
+    expect(notifier.update).toBeUndefined();
+    expect(notifier.config!.has("update")).toBe(false);
+    expect(notifier.config!.get("preference")).toBe("keep");
+    expect(notifier.config!.get("optOut")).toBe(false);
+    expect(stderr).not.toHaveBeenCalled();
+
+    notifier.config!.set("update", valid);
+    expect(updateNotifier({ pkg }).notify({ defer: false }).update).toEqual(valid);
+    expect(updateNotifier({ pkg }).notify({ defer: false }).update).toBeUndefined();
+    expect(stderr).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["2.0.0-beta.1", "premajor"],
+    ["1.2.0-beta.1", "preminor"],
+    ["1.0.1-beta.1", "prepatch"],
+    ["1.0.0", "beta"],
+  ])("accepts the worker's %s result with type %s", (latest, type) => {
+    const pkg = { name: "demo", version: "1.0.0" };
+    const update = { name: "demo", current: pkg.version, latest, type };
+    new UpdateNotifier({ pkg }).config!.set("update", update);
+    expect(updateNotifier({ pkg }).update).toEqual(update);
+  });
+
   it("adopts a cached update, rewrites current, and consumes the cache entry", () => {
     const seed = new UpdateNotifier({ pkg: { name: "demo", version: "0.9.0" } });
     seed.config!.set("update", { latest: "2.0.0", current: "0.9.0", type: "major", name: "demo" });

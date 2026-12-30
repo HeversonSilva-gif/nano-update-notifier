@@ -7,7 +7,7 @@ import { Store } from "./cache.js";
 import { isDisabled, isInstalledGlobally, isNpmOrYarn } from "./env.js";
 import { fetchLatest } from "./registry.js";
 import { interpolate } from "./template.js";
-import { diff, gt } from "./version.js";
+import { diff, gt, parse } from "./version.js";
 
 const ONE_DAY = 1000 * 60 * 60 * 24;
 
@@ -100,11 +100,25 @@ export class UpdateNotifier {
   check(): void {
     if (!this.config || this.config.get("optOut") || this.#isDisabled) return;
 
-    this.update = this.config.get<Update>("update");
-    if (this.update) {
-      this.update.current = this.#packageVersion;
-      this.config.delete("update");
+    const cached = this.config.get<Update>("update");
+    this.update = undefined;
+    if (
+      cached?.name === this._packageName &&
+      typeof cached.current === "string" &&
+      parse(cached.current) &&
+      typeof cached.type === "string" &&
+      cached.type &&
+      typeof cached.latest === "string" &&
+      parse(cached.latest)
+    ) {
+      // A shared cache can describe the previous or the running CLI version.
+      // When the versions match, the worker uses the selected dist-tag.
+      const change = diff(cached.current, cached.latest);
+      if (!change || cached.type === change || cached.type === diff(this.#packageVersion, cached.latest)) {
+        this.update = { ...cached, current: this.#packageVersion };
+      }
     }
+    if (cached !== undefined) this.config.delete("update");
 
     const lastUpdateCheck = Number(this.config.get("lastUpdateCheck") ?? 0);
     if (Date.now() - lastUpdateCheck < this.#updateCheckInterval) return;
@@ -130,6 +144,7 @@ export class UpdateNotifier {
   async fetchInfo(): Promise<Update> {
     const distTag = this.#options.distTag ?? "latest";
     const latest = await fetchLatest(this._packageName, distTag);
+    if (!parse(latest)) throw new Error("Invalid registry version");
     return {
       latest,
       current: this.#packageVersion,

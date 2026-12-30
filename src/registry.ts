@@ -65,7 +65,9 @@ function loadedNpmrc(env: NodeJS.ProcessEnv): string {
 }
 
 function withTrailingSlash(value: string): string {
-  return value.endsWith("/") ? value : `${value}/`;
+  const url = new URL(value);
+  if (!url.pathname.endsWith("/")) url.pathname += "/";
+  return url.href;
 }
 
 function findEnvironment(env: NodeJS.ProcessEnv, name: string): string | undefined {
@@ -90,9 +92,9 @@ export function resolveRegistry(
   return withTrailingSlash(environmentValue(registry, env));
 }
 
-function authorization(registry: string, entries: Map<string, string>, env: NodeJS.ProcessEnv): string | undefined {
-  const url = new URL(registry);
-  let pathname = url.pathname.endsWith("/") ? url.pathname : `${url.pathname}/`;
+function authorization(url: URL, entries: Map<string, string>, env: NodeJS.ProcessEnv): string | undefined {
+  // Start at the directory of the request after URL resolution.
+  let pathname = new URL(".", url).pathname;
 
   while (true) {
     const key = `//${url.host}${pathname}`;
@@ -114,8 +116,7 @@ function authorization(registry: string, entries: Map<string, string>, env: Node
     if (!pathname.endsWith("/")) pathname += "/";
   }
 
-  const legacy = entries.get("_auth");
-  return legacy ? `Basic ${environmentValue(legacy, env)}` : undefined;
+  return undefined;
 }
 
 export type FetchLatestOptions = {
@@ -132,7 +133,7 @@ export async function fetchLatest(
   const registry = resolveRegistry(packageName, env, npmrc);
   const packageUrl = new URL(encodeURIComponent(packageName).replace(/^%40/, "@"), registry);
   const entries = npmConfiguration(npmrc, env);
-  const auth = authorization(registry, entries, env);
+  const auth = authorization(packageUrl, entries, env);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("registry request timed out")), timeoutMs);
   timer.unref?.();
@@ -140,7 +141,24 @@ export async function fetchLatest(
   try {
     const headers: Record<string, string> = { accept: ABBREVIATED };
     if (auth) headers.authorization = auth;
-    const response = await fetch(packageUrl, { headers, signal: controller.signal, keepalive: true });
+    let target = packageUrl;
+    let response: Response;
+    for (let redirects = 0; ; redirects++) {
+      response = await fetch(target, {
+        headers,
+        signal: controller.signal,
+        keepalive: true,
+        redirect: auth ? "manual" : "follow",
+      });
+      if (!auth || ![301, 302, 303, 307, 308].includes(response.status)) break;
+      const location = response.headers.get("location");
+      await response.body?.cancel();
+      if (!location || redirects >= 5) throw new Error("Invalid registry redirect");
+      target = new URL(location, target);
+      if (target.origin !== packageUrl.origin || authorization(target, entries, env) !== auth) {
+        throw new Error("Registry redirect outside authentication scope");
+      }
+    }
     if (!response.ok) throw new Error(`registry responded ${response.status}`);
 
     const body = (await response.json()) as { "dist-tags"?: Record<string, unknown> };

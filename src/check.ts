@@ -3,13 +3,17 @@ import { UpdateNotifier, type Options } from "./index.js";
 
 export async function runCheck(notifier: UpdateNotifier): Promise<void> {
   try {
+    const { config } = notifier;
+    if (!config || config.get("optOut")) return;
     const update = await notifier.fetchInfo();
-    if (!notifier.config) return;
 
-    notifier.config.set("lastUpdateCheck", Date.now());
-    if (update.type && update.type !== "latest") {
-      notifier.config.set("update", update);
-    }
+    // Another CLI may have changed preferences while the registry was responding.
+    config.reload();
+    if (config.get("optOut")) return;
+    config.set({
+      lastUpdateCheck: Date.now(),
+      ...(update.type && update.type !== "latest" ? { update } : {}),
+    });
   } catch {
     // A failed background check leaves the old timestamp in place so the next run retries.
   }
