@@ -84,7 +84,33 @@ Both libraries use a per-package cache in the `configstore` folder under
 Changing `distTag` does not isolate the cache or add a tag to the
 suggested npm command. Alternating beta and stable can show a result
 from the previous channel. Use a consistent channel for a given cache.
-Overlapping CLI invocations can each launch a check.
+
+## Overlapping invocations
+
+With a positive check interval, CLIs sharing an overdue cache let one
+detached worker check for updates. Other invocations continue without
+waiting. This works across the ESM and CommonJS entry points and requires
+write access to the local cache directory. Separate installations that
+share a cache also share its last successful check time and result.
+
+The reservation is a temporary `.nun-lock` directory beside the cache
+file. A normal worker exit releases it. If a process is killed before
+cleanup, a later invocation can recover the reservation after one minute.
+The worker stages its result inside its own reservation. Recovery removes
+that file and its directory before the next worker starts. This prevents
+a suspended worker from replacing its successor's result even if it
+paused immediately before renaming the file.
+
+Before replacing the cache, the notifier checks for intervening writes.
+If it detects a change, it skips the write and leaves the new state intact.
+Other programs can still write between the final read and the rename.
+
+Only a successful lookup advances the timestamp, so a failed lookup can
+be retried before a day has elapsed. This is not a daily request quota.
+
+An explicit `updateCheckInterval: 0` requests a check on every invocation.
+Direct `fetchInfo()` calls also bypass the reservation. When testing, use
+a separate `XDG_CONFIG_HOME` to keep the user's cache intact.
 
 ## Validate and roll back
 

@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
-import path from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { box, reset, style, type BoxOptions } from "./box.js";
 import { Store } from "./cache.js";
+import { releaseCheck, reserveCheck } from "./check-lock.js";
 import { isDisabled, isInstalledGlobally, isNpmOrYarn } from "./env.js";
 import { fetchLatest } from "./registry.js";
 import { interpolate } from "./template.js";
@@ -98,10 +99,18 @@ export class UpdateNotifier {
   }
 
   check(): void {
-    if (!this.config || this.config.get("optOut") || this.#isDisabled) return;
-
-    const cached = this.config.get<Update>("update");
+    const config = this.config;
+    if (!config || this.#isDisabled) return;
     this.update = undefined;
+    let cached: Update | undefined;
+    try {
+      if (config.has("update")) config.reload();
+      if (config.get("optOut")) return;
+      cached = config.get<Update>("update");
+      if (cached !== undefined) config.commitCheck();
+    } catch {
+      return;
+    }
     if (
       cached?.name === this._packageName &&
       typeof cached.current === "string" &&
@@ -118,26 +127,35 @@ export class UpdateNotifier {
         this.update = { ...cached, current: this.#packageVersion };
       }
     }
-    if (cached !== undefined) this.config.delete("update");
+    const recent = () =>
+      Date.now() - Number(config.get("lastUpdateCheck") ?? 0) < this.#updateCheckInterval;
+    if (recent()) return;
 
-    const lastUpdateCheck = Number(this.config.get("lastUpdateCheck") ?? 0);
-    if (Date.now() - lastUpdateCheck < this.#updateCheckInterval) return;
-
+    let owner: string | undefined;
+    const release = () => {
+      if (owner) releaseCheck(config.path, owner);
+    };
     try {
+      const options = JSON.stringify(this.#options);
+      if (this.#updateCheckInterval > 0) {
+        owner = reserveCheck(config.path);
+        if (!owner) return;
+        // A different worker may have completed since this CLI loaded its cache.
+        config.reload();
+        if (config.get("optOut") || recent()) return release();
+      }
       const moduleDirectory =
-        typeof __dirname === "string" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
-      const childEntry = path.join(moduleDirectory, "check.cjs");
-      const child = spawn(process.execPath, [childEntry, JSON.stringify(this.#options)], {
+        typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(import.meta.url));
+      const childEntry = join(moduleDirectory, "check.cjs");
+      const child = spawn(process.execPath, [childEntry, options, owner ?? ""], {
         detached: true,
         stdio: "ignore",
         windowsHide: true,
       });
-      child.on("error", () => {
-        // Asynchronous spawn failures are environmental and cannot affect the host CLI.
-      });
+      child.on("error", release);
       child.unref();
     } catch {
-      // Serialization and synchronous spawn failures only postpone the next update check.
+      release();
     }
   }
 
