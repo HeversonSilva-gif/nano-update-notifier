@@ -145,5 +145,6 @@ try {
   console.log("Checks passed using only the demo registry and a temporary home.");
 } finally {
   if (!closed) await registry.close();
-  fs.rmSync(configHome, { recursive: true, force: true, maxRetries: 3 });
+  // The worker writes its exit marker before Windows releases its working directory.
+  await fs.promises.rm(configHome, { recursive: true, force: true, maxRetries: 6 });
 }

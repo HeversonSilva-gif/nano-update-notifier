@@ -1,4 +1,4 @@
-// Loaded only by the demo, in its isolated working directory.
+// Loaded only by the demo and tests, in an isolated working directory.
 const fs = require("node:fs");
 const path = require("node:path");
 
