@@ -140,12 +140,18 @@ export class Store {
     return Object.keys(this.#data).length;
   }
 
-  #read(): Data {
+  reload(): void {
+    this.#data = this.#read(true);
+  }
+
+  #read(strict = false): Data {
     try {
       const parsed = JSON.parse(fs.readFileSync(this.path, "utf8")) as unknown;
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Data) : {};
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Data;
+      if (strict) throw new Error("Invalid cache");
+      return {};
     } catch (error) {
-      if (permissionError(error)) throw error;
+      if (strict || permissionError(error)) throw error;
       // Missing and corrupt stores both represent a cold cache and are safe to replace.
       return {};
     }

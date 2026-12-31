@@ -1,0 +1,10 @@
+{
+  "name": "nano-consumer-test",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "22.20.1",
+    "@types/update-notifier": "6.0.9",
+    "typescript": "5.9.3"
+  }
+}
