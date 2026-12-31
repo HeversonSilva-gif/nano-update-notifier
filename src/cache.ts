@@ -157,10 +157,25 @@ export class Store {
     }
   }
 
-  #write(throwOnPermission = false): void {
+  commitCheck(result?: Data): void {
+    const previous = JSON.stringify(this.#data);
+    if (result) Object.assign(this.#data, result);
+    else delete this.#data.update;
+    this.#write(false, previous);
+  }
+
+  #write(throwOnPermission = false, previous?: string): void {
     const temporary = `${this.path}.${process.pid}.${this.#temporaryCounter++}.tmp`;
     try {
       fs.writeFileSync(temporary, JSON.stringify(this.#data, null, "\t"), { mode: 0o600 });
+      // A concurrent CLI may have saved a preference while we prepared the file.
+      if (previous) {
+        const current = this.#read(true);
+        if (JSON.stringify(current) !== previous) {
+          this.#data = current;
+          throw new Error("Cache changed");
+        }
+      }
       fs.renameSync(temporary, this.path);
     } catch (error) {
       try {
@@ -168,7 +183,7 @@ export class Store {
       } catch {
         // The temporary file is already gone or inaccessible.
       }
-      if (throwOnPermission && permissionError(error)) throw error;
+      if (previous || (throwOnPermission && permissionError(error))) throw error;
       // A failed cache write must not change the host CLI's exit status.
     }
   }

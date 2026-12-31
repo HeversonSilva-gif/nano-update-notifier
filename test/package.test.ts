@@ -113,8 +113,11 @@ describe("detached check integration", () => {
         }));
       };
 
-      expect(run(0)).toBeNull();
+      fs.mkdirSync(path.dirname(cache), { recursive: true });
+      fs.writeFileSync(cache, JSON.stringify({ optOut: false, lastUpdateCheck: 1 }));
+      expect(run()).toBeNull();
       await waitForWorker(home);
+      expect(fs.readdirSync(path.dirname(cache))).toEqual([path.basename(cache)]);
       expect(requests).toEqual([`/${name}`]);
       const expected = { latest: "2.0.0", current: "1.0.0", type: "major", name };
       expect(JSON.parse(fs.readFileSync(cache, "utf8")).update).toEqual(expected);
