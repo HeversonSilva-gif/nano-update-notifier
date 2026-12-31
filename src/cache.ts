@@ -1,7 +1,8 @@
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import process from "node:process";
+import { pendingCheck } from "./check-lock.js";
 
 type Data = Record<string, unknown>;
 type PathPart = string | number;
@@ -9,7 +10,7 @@ type PathPart = string | number;
 // Mirrors xdg-basedir, which configstore resolves through: the XDG layout on every
 // platform, and `||` so an empty XDG_CONFIG_HOME falls through to the home directory.
 function configDirectory(): string {
-  return process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  return process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
 }
 
 function pathParts(value: string): PathPart[] {
@@ -112,8 +113,8 @@ export class Store {
   #temporaryCounter = 0;
 
   constructor(name: string, defaults: Data = {}) {
-    this.path = path.join(configDirectory(), "configstore", `${name}.json`);
-    fs.mkdirSync(path.dirname(this.path), { recursive: true });
+    this.path = join(configDirectory(), "configstore", `${name}.json`);
+    fs.mkdirSync(dirname(this.path), { recursive: true });
     this.#data = this.#read();
 
     const missing = Object.fromEntries(Object.entries(defaults).filter(([key]) => !(key in this.#data)));
@@ -157,15 +158,17 @@ export class Store {
     }
   }
 
-  commitCheck(result?: Data): void {
+  commitCheck(result?: Data, owner?: string): void {
     const previous = JSON.stringify(this.#data);
     if (result) Object.assign(this.#data, result);
     else delete this.#data.update;
-    this.#write(false, previous);
+    this.#write(false, previous, owner);
   }
 
-  #write(throwOnPermission = false, previous?: string): void {
-    const temporary = `${this.path}.${process.pid}.${this.#temporaryCounter++}.tmp`;
+  #write(throwOnPermission = false, previous?: string, owner?: string): void {
+    const temporary = owner
+      ? pendingCheck(this.path, owner)
+      : `${this.path}.${process.pid}.${this.#temporaryCounter++}.tmp`;
     try {
       fs.writeFileSync(temporary, JSON.stringify(this.#data, null, "\t"), { mode: 0o600 });
       // A concurrent CLI may have saved a preference while we prepared the file.

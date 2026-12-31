@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmdirSync, rmSync } from "node:fs";
 import { basename, join } from "node:path";
 
 // A worker has a 30s watchdog. Give it another 30s for startup before
@@ -9,12 +9,19 @@ export function ownsCheck(file: string, owner: string): boolean {
   return readdirSync(file + ".nun-lock").includes(owner);
 }
 
+export function pendingCheck(file: string, owner: string): string {
+  return join(file + ".nun-lock", owner, "pending");
+}
+
 export function releaseCheck(file: string, owner: string): void {
   if (!/^nun-[a-zA-Z0-9]{6}$/.test(owner)) return;
   const lock = file + ".nun-lock";
   try {
-    // Only remove the outer directory if our own marker was still inside.
-    rmdirSync(join(lock, owner));
+    // Revoke the source of a suspended worker's rename before admitting its successor.
+    const marker = join(lock, owner);
+    if (!lstatSync(marker).isDirectory()) return;
+    rmSync(pendingCheck(file, owner), { force: true });
+    rmdirSync(marker);
     rmdirSync(lock);
   } catch {
     // A new worker may have taken over, or the cache is no longer writable.

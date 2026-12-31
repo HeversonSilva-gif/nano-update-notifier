@@ -5,8 +5,8 @@
 - Concurrent CLI runs sharing an overdue cache start one background check
   when the interval is positive. They can exit without waiting for the
   registry. A worker that exits normally releases the reservation, and a
-  later run can recover an abandoned one after a minute. A worker that
-  has lost its reservation discards its result.
+  later run can recover an abandoned one after a minute. Recovery removes
+  the old worker's pending result so it cannot replace the new one.
 - The checker reads preferences again before consuming a cached notice
   and checks the timestamp before starting a worker. Failed lookups
   leave the cache eligible for a retry.

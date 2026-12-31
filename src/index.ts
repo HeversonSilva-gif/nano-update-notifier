@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import path from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { box, reset, style, type BoxOptions } from "./box.js";
@@ -145,8 +145,8 @@ export class UpdateNotifier {
         if (config.get("optOut") || recent()) return release();
       }
       const moduleDirectory =
-        typeof __dirname === "string" ? __dirname : path.dirname(fileURLToPath(import.meta.url));
-      const childEntry = path.join(moduleDirectory, "check.cjs");
+        typeof __dirname === "string" ? __dirname : dirname(fileURLToPath(import.meta.url));
+      const childEntry = join(moduleDirectory, "check.cjs");
       const child = spawn(process.execPath, [childEntry, options, owner ?? ""], {
         detached: true,
         stdio: "ignore",

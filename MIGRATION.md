@@ -96,11 +96,15 @@ share a cache also share its last successful check time and result.
 The reservation is a temporary `.nun-lock` directory beside the cache
 file. A normal worker exit releases it. If a process is killed before
 cleanup, a later invocation can recover the reservation after one minute.
-A suspended worker checks ownership again before saving its result.
+The worker stages its result inside its own reservation. Recovery removes
+that file and its directory before the next worker starts. This prevents
+a suspended worker from replacing its successor's result even if it
+paused immediately before renaming the file.
+
 Before replacing the cache, the notifier checks for intervening writes.
 If it detects a change, it skips the write and leaves the new state intact.
-This is a best-effort check on local files, not a transaction across
-arbitrary writers.
+Other programs can still write between the final read and the rename.
+
 Only a successful lookup advances the timestamp, so a failed lookup can
 be retried before a day has elapsed. This is not a daily request quota.
 

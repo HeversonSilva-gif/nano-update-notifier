@@ -133,6 +133,37 @@ describe("overlapping automatic checks", () => {
     expect(config.all).toEqual({ optOut: false, lastUpdateCheck: 123, preference: "newer" });
   });
 
+  it("invalidates a suspended worker's staged result even after the final cache read", async () => {
+    const config = expire();
+    updateNotifier({ pkg });
+    const owner = spawn.mock.calls[0]![1][2];
+    const worker = new UpdateNotifier({ pkg });
+    const update = { name: pkg.name, current: pkg.version, latest: "2.0.0", type: "major" } as const;
+    vi.spyOn(worker, "fetchInfo").mockResolvedValue(update);
+    const newer = { lastUpdateCheck: 123, preference: "newer", update: { ...update, latest: "3.0.0" } };
+    const lock = config.path + ".nun-lock";
+    const rename = fs.renameSync;
+    const pending = vi.spyOn(fs, "renameSync").mockImplementationOnce((from, to) => {
+      fs.utimesSync(lock, new Date(0), new Date(0));
+      updateNotifier({ pkg });
+      config.set(newer);
+      rename(from, to);
+    });
+    try {
+      await runCheck(worker, owner);
+    } finally {
+      pending.mockRestore();
+    }
+
+    expect(spawn).toHaveBeenCalledTimes(2);
+    spawn.mock.results[0]!.value.emit("error", new Error("late"));
+    expect(fs.readdirSync(lock)).toEqual([spawn.mock.calls[1]![1][2]]);
+    config.reload();
+    expect(config.all).toEqual({ optOut: false, ...newer });
+    spawn.mock.results[1]!.value.emit("error", new Error("done"));
+    expect(fs.readdirSync(path.dirname(config.path))).toEqual([path.basename(config.path)]);
+  });
+
   it("recovers if the first process stopped before creating its owner marker", () => {
     const config = expire();
     const lock = config.path + ".nun-lock";
@@ -150,6 +181,19 @@ describe("overlapping automatic checks", () => {
     expect(spawn).not.toHaveBeenCalled();
     expect(fs.readFileSync(lock, "utf8")).toBe("existing file");
     expect(config.get("lastUpdateCheck")).toBe(1);
+  });
+
+  it("leaves unrelated files inside a stale owner directory intact", () => {
+    const config = expire();
+    const lock = config.path + ".nun-lock";
+    const marker = path.join(lock, "nun-ABC123");
+    fs.mkdirSync(marker, { recursive: true });
+    const other = path.join(marker, "unrelated");
+    fs.writeFileSync(other, "keep");
+    fs.utimesSync(lock, new Date(0), new Date(0));
+    updateNotifier({ pkg });
+    expect(spawn).not.toHaveBeenCalled();
+    expect(fs.readFileSync(other, "utf8")).toBe("keep");
   });
 
   it("leaves explicit zero-interval checks independent", () => {

@@ -13,10 +13,13 @@ export async function runCheck(notifier: UpdateNotifier, owner?: string): Promis
     // A suspended worker can lose its reservation while the registry is responding.
     config.reload();
     if (!allowed()) return;
-    config.commitCheck({
-      lastUpdateCheck: Date.now(),
-      ...(update.type && update.type !== "latest" ? { update } : {}),
-    });
+    config.commitCheck(
+      {
+        lastUpdateCheck: Date.now(),
+        ...(update.type && update.type !== "latest" ? { update } : {}),
+      },
+      owner,
+    );
   } catch {
     // A failed background check leaves the old timestamp in place so the next run retries.
   }
